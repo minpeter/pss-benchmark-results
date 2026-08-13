@@ -55,6 +55,7 @@ The benchmark runner ([@vercel/agent-eval](https://github.com/vercel-labs/agent-
 
 ## Known Limitations
 
+- **Dirty source state**: some archived manifests record `pssWorkingTreeDirty: true`. For those campaigns, `pssGitSha` identifies only the committed base; uncommitted source changes also contributed to the packed agent. `pssArtifactSha256` identifies the exact packed bytes but does not reconstruct their source. Exact source-level reproduction therefore requires the original working-tree diff, and clean-tree campaigns should be preferred as reproducible comparison baselines.
 - **pass@any variance**: ±1-2 fixture flips between identical runs are expected noise. Two official campaigns on the same code produced 19/24 both times, but with 1 fixture differing in the failure set.
 - **Stable failures**: agent-029, agent-038, agent-040, agent-043 fail consistently — these are model capability gaps (bleeding-edge APIs like `use cache`, View Transitions), not infrastructure issues.
 - **Docker contention**: local Docker at high concurrency inflates durations 3-4x and causes timeout false-negatives. Use Vercel Sandbox or limit starts to 4/min.
