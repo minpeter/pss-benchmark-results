@@ -10,6 +10,12 @@ from pathlib import Path, PureWindowsPath
 
 ROOT = Path(__file__).resolve().parents[1]
 CAMPAIGNS = ROOT / "campaigns"
+REQUIRED_CAMPAIGN_FILES = ("benchmark-manifest.json", "score.json", "score.csv")
+# One early internal smoke campaign recorded perEval/score meanDurationMs in seconds.
+# Keep that archived artifact immutable while strictly requiring milliseconds everywhere else.
+LEGACY_SECONDS_DURATION_CAMPAIGNS = frozenset({
+    "campaigns/pss-internal/qwen3.8-max-preview/2026-07-21T20-02-07.107Z",
+})
 CSV_FIELDS = ["eval", "passed", "passed_runs", "total_runs", "mean_duration_ms"]
 errors = []
 
@@ -25,8 +31,12 @@ def load(path):
         fail(path, f"invalid JSON ({error})")
 
 
+def is_number(value):
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
 def close(actual, expected):
-    return isinstance(actual, (int, float)) and math.isclose(actual, expected, rel_tol=1e-12)
+    return is_number(actual) and math.isclose(actual, expected, rel_tol=1e-12)
 
 
 def check_paths(value, path, location="root"):
@@ -43,7 +53,7 @@ def check_paths(value, path, location="root"):
 
 
 def check_campaign(directory):
-    required = {"benchmark-manifest.json", "score.json", "score.csv"}
+    required = set(REQUIRED_CAMPAIGN_FILES)
     missing = required - {path.name for path in directory.iterdir() if path.is_file()}
     if missing:
         fail(directory, f"missing campaign files: {', '.join(sorted(missing))}")
@@ -99,13 +109,22 @@ def check_campaign(directory):
             fail(summary_path, "pass rate or mean duration disagrees with result.json files")
         entry = next((item for item in per_eval if item.get("eval") == fixture.name), None)
         expected = {"passed": passed > 0, "passedRuns": passed, "totalRuns": len(results)}
+        allow_seconds = expected_directory in LEGACY_SECONDS_DURATION_CAMPAIGNS
         if entry is None:
             fail(score_path, f"missing perEval entry for {fixture.name}")
-        elif (any(entry.get(key) != value for key, value in expected.items())
-              or not (close(entry.get("meanDurationMs"), mean)
-                      or abs(entry.get("meanDurationMs", 0) - mean * 1000) <= 0.5)):
-            fail(score_path, f"perEval entry disagrees with {fixture.name} results")
-        score_duration = entry.get("meanDurationMs", mean) if entry else mean
+        else:
+            actual_ms = entry.get("meanDurationMs")
+            duration_ok = is_number(actual_ms) and (
+                close(actual_ms, mean) if allow_seconds else abs(actual_ms - mean * 1000) <= 0.5
+            )
+            if any(entry.get(key) != value for key, value in expected.items()) or not duration_ok:
+                fail(score_path, f"perEval entry disagrees with {fixture.name} results")
+        default_duration = mean if allow_seconds else mean * 1000
+        score_duration = (
+            entry["meanDurationMs"]
+            if entry is not None and is_number(entry.get("meanDurationMs"))
+            else default_duration
+        )
         rows.append({"eval": fixture.name, "passed": str(passed > 0).lower(),
                      "passed_runs": str(passed), "total_runs": str(len(results)),
                      "mean_duration_ms": str(round(score_duration))})
@@ -119,11 +138,14 @@ def check_campaign(directory):
               "totalEvals": len(fixtures), "passedEvals": passed_evals}
     if any(score.get(key) != value for key, value in counts.items()):
         fail(score_path, "aggregate counts disagree with results")
-    rates = {"attemptPassRate": passed_attempts / attempts,
-             "officialScore": passed_evals / len(fixtures),
-             "meanEvalDurationMs": sum(means) / len(means)}
-    if any(not close(score.get(key), value) for key, value in rates.items()):
-        fail(score_path, "aggregate rates or duration disagree with results")
+    if attempts == 0 or not fixtures or not means:
+        fail(score_path, "cannot compute aggregate rates without valid fixture results")
+    else:
+        rates = {"attemptPassRate": passed_attempts / attempts,
+                 "officialScore": passed_evals / len(fixtures),
+                 "meanEvalDurationMs": sum(means) / len(means)}
+        if any(not close(score.get(key), value) for key, value in rates.items()):
+            fail(score_path, "aggregate rates or duration disagree with results")
 
     csv_path = directory / "score.csv"
     try:
@@ -143,13 +165,31 @@ def check_links(path):
             fail(path, f"broken local link: {target}")
 
 
+def discover_campaign_dirs():
+    discovered = set()
+    for name in REQUIRED_CAMPAIGN_FILES:
+        for path in CAMPAIGNS.rglob(name):
+            if path.is_file():
+                discovered.add(path.parent)
+    for profile_dir in CAMPAIGNS.iterdir():
+        if not profile_dir.is_dir():
+            continue
+        for model_dir in profile_dir.iterdir():
+            if not model_dir.is_dir():
+                continue
+            for timestamp_dir in model_dir.iterdir():
+                if timestamp_dir.is_dir():
+                    discovered.add(timestamp_dir)
+    return sorted(discovered)
+
+
 def main():
     json_paths = sorted(CAMPAIGNS.rglob("*.json"))
     for path in json_paths:
         value = load(path)
         if value is not None:
             check_paths(value, path)
-    campaign_dirs = sorted(path.parent for path in CAMPAIGNS.rglob("benchmark-manifest.json"))
+    campaign_dirs = discover_campaign_dirs()
     for directory in campaign_dirs:
         check_campaign(directory)
     for path in (ROOT / "README.md", ROOT / "METHODOLOGY.md"):
