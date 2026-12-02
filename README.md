@@ -42,7 +42,9 @@ campaigns/<profile>/<model>/<UTC-timestamp>/
         └── result.json       # individual run outcome
 ```
 
-Transcripts (agent conversation logs) and project snapshots (agent workspace) are excluded from this archive to keep it lightweight. They remain available in the local `results/` directory of the pss-runtime repo.
+This is a lightweight, selective archive. It keeps manifests, scores, summaries, and individual results for every archived run. A subset of processed `transcript.json` files is present for diagnostic context; raw transcripts, generated output files, and project snapshots are not archived. Paths to those generation artifacts can therefore appear in `result.json` without a corresponding archived file. The source campaign's local `results/` directory may retain artifacts that are omitted here.
+
+Run `python3 scripts/validate_archive.py` to check JSON parsing and portable paths, cross-file manifest/result/summary/score/CSV consistency, and local Markdown links. The same check runs in CI.
 
 ## Reproducing
 
@@ -54,3 +56,5 @@ pnpm score              # score the latest campaign
 ```
 
 Requires Docker (or Vercel Sandbox credentials in `.env`). See the [benchmark README](https://github.com/minpeter/pss-runtime/tree/main/benchmarks/nextjs) for full setup.
+
+> **Dirty-source campaigns:** `pssWorkingTreeDirty: true` means the recorded Git SHA does not fully identify the agent source that produced the result. The artifact hash identifies the packed agent bytes, but reproducing the exact source requires the original uncommitted changes. Treat these campaigns as measurements, not as exactly source-reproducible baselines; prefer clean-tree campaigns for comparisons.

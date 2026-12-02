@@ -1,5 +1,5 @@
 {
-  "campaignDirectory": "/home/minpeter/github.com/minpeter/pss-runtime/benchmarks/nextjs/results/pss-internal/qwen3.8-max-preview/2026-07-21T20-02-07.107Z",
+  "campaignDirectory": "campaigns/pss-internal/qwen3.8-max-preview/2026-07-21T20-02-07.107Z",
   "manifest": {
     "agent": "pss",
     "baseUrl": "https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1",
